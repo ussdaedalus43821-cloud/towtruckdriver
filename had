@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Night Shift — Miller County Towing</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101713;color:#eeeedd;font:16px/1.45 "Trebuchet MS",Arial,sans-serif}
+main{max-width:1100px;margin:auto;padding:clamp(14px,3vw,36px)}
+header,.bar,.row,footer{display:flex;justify-content:space-between;align-items:center;gap:12px}
+header{border-bottom:2px solid #bbc4a1;padding-bottom:15px;margin-bottom:18px}
+h1,h2,p{margin:0}h1{font:italic 900 clamp(32px,6vw,67px)/1 Arial,sans-serif;letter-spacing:-.065em}
+small,.mono,label,button,select{font:700 12px/1.4 ui-monospace,Menlo,monospace}
+small,label{display:block;text-transform:uppercase;letter-spacing:.12em;color:#abb9a6}
+.clock{font:700 clamp(19px,3vw,30px) ui-monospace,monospace;color:#ffd17d}
+.grid{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(290px,1fr);gap:16px}
+.mapbox,.radio{border:1px solid #536554;border-radius:8px;overflow:hidden;background:#1b2721}
+.bar{padding:13px 16px;background:#27352d;color:#e2e4cf}
+.chart{position:relative;background:#d2d7bc}
+canvas{display:block;width:100%;height:auto}
+.pin{position:absolute;transform:translate(-50%,-50%);padding:6px 8px;border:1px solid #263a2e;background:#e5e8d3;color:#1a3025;border-radius:3px;white-space:nowrap;font-size:clamp(10px,1.2vw,13px);box-shadow:0 2px 0 #25372966}
+.pin.selected{background:#ffcd76;outline:3px solid #51401f}
+.truck{position:absolute;transform:translate(-50%,-100%);z-index:3;pointer-events:none;background:#162d24;color:#ffcf79;padding:3px 7px;border-radius:3px;font:900 11px monospace;transition:left 1s ease-in-out,top 1s ease-in-out}
+.mapfoot{padding:13px 16px;min-height:70px;color:#d4dbca}
+.radio{padding:20px;display:flex;flex-direction:column;gap:14px}
+h2{font-size:25px;line-height:1.1}.quote{font:20px/1.38 Georgia,serif;color:#f1eddc}
+.field{display:grid;gap:6px}button,select{cursor:pointer;border-radius:4px;border:1px solid #617265;background:#26392f;color:#edf0dd;padding:10px 12px}
+button:hover:enabled,select:hover:enabled{filter:brightness(1.12)}button:focus-visible,select:focus-visible{outline:3px solid #efb960;outline-offset:2px}
+button:disabled,select:disabled{cursor:default}.ask{align-self:flex-start;color:#efce90}.send{background:#f4c278;color:#21271e;border-color:#f4c278;font-size:15px;width:100%;margin-top:auto}.send:disabled{background:#344338;color:#abb7a7;border-color:#536554}
+footer{margin-top:15px;padding:10px 0;border-top:1px solid #4b5a4b;color:#c9d2bf;flex-wrap:wrap}
+#reply{color:#ffd793}#reply:empty{display:none}
+@media(max-width:730px){.grid{grid-template-columns:1fr}.radio{padding:16px}.mapfoot{min-height:0}.bar{padding:9px 12px}header{margin-bottom:12px}}
+@media(prefers-reduced-motion:reduce){.truck{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<header><div><small>Miller County Towing</small><h1>NIGHT SHIFT</h1></div><div><small>Dispatch clock</small><div class="clock" id="clock"></div></div></header>
+<div class="grid">
+<section class="mapbox" aria-label="Dispatch map">
+<div class="bar mono"><span>COUNTY ROAD MAP</span><span>▲ N</span></div>
+<div class="chart" id="chart"><canvas id="map" width="780" height="550" aria-hidden="true"></canvas><span class="truck" id="truck">▰ UNIT</span></div>
+<div class="mapfoot" id="legend" aria-live="polite"></div>
+</section>
+<section class="radio" aria-label="Dispatch controls">
+<small id="call"></small><h2 id="title"></h2><p class="quote" id="quote"></p>
+<button class="ask" id="ask">Ask for a landmark · 2 min</button><p id="reply" aria-live="polite"></p>
+<div class="field" id="units"><label for="unit">Assign a truck</label><select id="unit"><option value="0">June · wheel-lift · best for towing</option><option value="1">Mack · winch rig · best for pullouts</option></select></div>
+<button class="send" id="send"></button>
+</section></div>
+<footer class="mono"><span id="stats"></span><span id="goal"></span></footer>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+const roads=[
+ ["Mill Road",.24,.25,"Rail crossing at street level. Red signal lamps beside the mill.",6],
+ ["Quarry Road",.73,.23,"Steel railway bridge over the turnout. Granite loading chute.",8],
+ ["River Road",.76,.67,"Boat ramp and gauge board. Tracks follow the water.",7],
+ ["Pine Ridge",.39,.13,"Fire lookout and switchbacks. The upper gate closes for winter.",9],
+ ["Chapel Lane",.22,.72,"Stone chapel and cemetery. A bell hangs above the porch.",5],
+ ["South Fork",.49,.86,"Covered timber bridge. A peeling clearance sign faces the approach.",6]
+];
+const cases=[
+ [1,1,"Car in a snowbank","I heard a freight train. Snow shook loose from the steelwork and landed right on my hood.","There’s a chute full of crushed stone beside me."],
+ [0,0,"Stalled sedan","Engine quit after I crossed the tracks. Those two red lamps are flashing again.","The old mill windows are all boarded up."],
+ [2,1,"Pickup in the mud","My rear wheels slid down a concrete slope. There are numbers painted on a board at the waterline.","There’s a sign about launching boats."],
+ [3,0,"Broken axle","The steering gave out at the third switchback. I can see a little glass room on stilts.","The gate says the upper road is closed for winter."],
+ [4,1,"Van in a ditch","I backed off the shoulder turning around. My headlights are shining across rows of headstones.","There’s a bell hanging over a stone porch."],
+ [5,0,"Dead transmission","I coasted through what felt like a wooden barn, except the creek ran underneath it.","The clearance sign is peeling. I barely fit."],
+ [2,0,"Failed fuel pump","There’s a freight train crawling alongside me. Beyond it I can see moonlight on the water.","I’m pulled over next to a boat trailer ramp."],
+ [0,1,"Buried delivery van","My wheels are spinning. The striped barrier came down behind me after I crossed.","The red lights keep blinking outside a boarded-up mill."],
+ [3,1,"Iced-in wagon","I slid backward on a hairpin. Above the pines I can see the lookout windows reflecting my hazards.","The winter gate blocks the road uphill."],
+ [5,1,"Sliding box truck","I’m stuck in the drift before a bridge. It has a roof, and I don’t think my truck clears it.","The sides are timber. I can hear the creek through the boards."]
+];
+const ctx=el("map").getContext("2d"), W=780,H=550, depot=[.47,.51];
+function line(points,color,width,dashed=[]){
+ ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dashed);ctx.beginPath();
+ points.forEach(([x,y],i)=>i?ctx.lineTo(x*W,y*H):ctx.moveTo(x*W,y*H));ctx.stroke();ctx.setLineDash([]);
+}
+function draw(){
+ ctx.fillStyle="#d3d8bd";ctx.fillRect(0,0,W,H);ctx.lineJoin="round";
+ for(let j=-15;j<55;j++){
+  let points=[];for(let x=-5;x<=W+5;x+=5){let y=j*16+36*Math.sin(x/90+j*.13)+17*Math.cos(x/47-j*.12);points.push([x/W,y/H])}
+  line(points,j%5?"#bdc6aa":"#a8b79c",j%5?1:1.8)
+ }
+ const river=[[.9,-.1],[.84,.15],[.92,.37],[.83,.56],[.86,.72],[.67,.87],[.62,1.03]];
+ line(river,"#90acaa",18);line(river,"#b6cbc3",11);
+ const rail=[[-.03,.23],[.24,.25],[.54,.22],[.73,.23],[.78,.46],[.81,.68],[.72,.79]];
+ line(rail,"#5c695a",3);line(rail,"#5c695a",8,[2,8]);
+ roads.forEach(([,x,y],i)=>{const pts=[depot,[(x+depot[0])/2+(i%2?.045:-.045),(y+depot[1])/2],[x,y]];line(pts,"#78826c",9);line(pts,"#f4ecd2",5)});
+ ctx.fillStyle="#4b614f";ctx.font="bold 16px monospace";ctx.textAlign="center";ctx.fillText("MILLER’S FORK",depot[0]*W,depot[1]*H+24);
+ ctx.fillStyle="#31463a";ctx.beginPath();ctx.arc(depot[0]*W,depot[1]*H,6,0,Math.PI*2);ctx.fill()
+}
+draw();
+let deck,minute,rescued,selected,hinted,phase,index,wrong;
+const pins=roads.map(([name,x,y,detail],i)=>{
+ const b=document.createElement("button");b.className="pin";b.textContent=name;b.title=detail;b.style.left=x*100+"%";b.style.top=y*100+"%";
+ b.onclick=()=>{if(phase!=="call")return;selected=i;el("legend").textContent=name+" — "+detail;render()};
+ el("chart").append(b);return b
+});
+function moveTruck(x,y){el("truck").style.left=x*100+"%";el("truck").style.top=y*100+"%"}
+function start(){
+ deck=cases.slice();for(let i=deck.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[deck[i],deck[j]]=[deck[j],deck[i]]}
+ minute=0;rescued=0;index=0;next()
+}
+function next(){
+ phase="call";selected=-1;hinted=false;wrong=new Set();moveTruck(...depot);el("truck").textContent="▰ UNIT";el("unit").value="0";
+ el("title").textContent=deck[index][2];el("quote").textContent="“"+deck[index][3]+"”";el("reply").textContent="";
+ el("legend").textContent="Select a road to inspect its landmarks. You can change your choice before dispatch.";render()
+}
+function render(){
+ const ended=phase==="end",active=phase==="call",left=75-minute;
+ el("clock").textContent=String(Math.floor(minute/60)).padStart(2,"0")+":"+String(minute%60).padStart(2,"0");
+ el("goal").textContent="SHIFT ENDS 01:15";el("stats").textContent=rescued+" / 6 RECOVERED   ·   "+Math.max(0,left)+" MIN LEFT";
+ el("call").textContent=ended?"Dispatcher’s log":"Radio channel 04  /  Call "+String(index+1).padStart(2,"0")+" of 06";
+ pins.forEach((b,i)=>{b.disabled=!active||wrong.has(i);b.classList.toggle("selected",selected===i);b.setAttribute("aria-pressed",String(i===selected))});
+ el("ask").hidden=!active||hinted;el("units").hidden=!active;el("units").style.display=active?"grid":"none";
+ const cost=selected<0?0:roads[selected][4]+(Number(el("unit").value)===deck[index][1]?2:6);
+ el("send").disabled=phase==="drive"||(active&&selected<0);
+ el("send").textContent=ended?"Start another shift":phase==="drive"?"Unit en route…":phase==="clear"?(index===5?"Close shift log":"Answer next call"):selected<0?"Select a road on the map":"Dispatch to "+roads[selected][0]+" · up to "+cost+" min"
+}
+function finish(){
+ phase="end";el("title").textContent=rescued===6?"All six made it home.":"Day crew takes over.";
+ el("quote").textContent=rescued===6?"June hangs the keys by the radio. For the first time all night, the channel is quiet.":"You hand the open tickets to the relief dispatcher as the next crew clocks in.";
+ el("reply").textContent=rescued+" of 6 vehicles recovered in "+minute+" shift minutes.";render()
+}
+el("unit").onchange=render;
+el("ask").onclick=()=>{if(phase!=="call"||hinted)return;hinted=true;minute=Math.min(75,minute+2);el("reply").textContent="“"+deck[index][4]+"”";minute>=75?finish():render()};
+el("send").onclick=()=>{
+ if(phase==="end"){start();return}
+ if(phase==="clear"){if(index===5){finish();return}index++;next();return}
+ if(phase!=="call"||selected<0)return;
+ const [target,rig]=deck[index],road=roads[selected],right=selected===target,fit=Number(el("unit").value)===rig;
+ const elapsed=road[4]+(right?(fit?2:6):0),remaining=75-minute;
+ phase="drive";el("truck").textContent=el("unit").value==="0"?"▰ JUNE":"▰ MACK";moveTruck(road[1],road[2]);render();
+ setTimeout(()=>{
+ minute+=Math.min(remaining,elapsed);
+ if(elapsed>remaining){finish();return}
+ if(right){rescued++;phase="clear";el("title").textContent="Vehicle recovered";el("quote").textContent=fit?"“Got them, dispatch. I’ve got exactly the gear for this one.”":"“Located them. Took a little extra rigging, but they’re out.”";el("reply").textContent=road[0]+" · "+road[4]+" min travel + "+(fit?2:6)+" min recovery."}
+ else{wrong.add(selected);selected=-1;phase="call";el("reply").textContent="“Nothing here, dispatch. Check the caller’s landmarks.” The trip cost "+elapsed+" min.";moveTruck(...depot)}
+ if(minute>=75){finish();return}render()
+ },1100)
+};
+start()
+</script>
+</body>
+</html>
